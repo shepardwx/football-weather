@@ -1,13 +1,16 @@
-"""Write the old-fashioned frameset website from manifest.json.
+"""Write the website from manifest.json.
 
-Layout, in the tradition of university weather model pages:
+Every page is a whole page at its own clean URL (no frames), so any of them
+can be linked, shared and indexed:
 
-    index.html   <FRAMESET>: nav on the left; status strip over the main page
-    nav.html     left navigation frame
-    status.html  thin status strip (which RRFS run is loaded)
-    main.html    big table of games x forecast hours
-    about.html   notes on the data
-    games/<id>/loop.html   JavaScript image looper for one game
+    index.html                    forecast table, with a navigation sidebar
+    about/index.html              notes on the data
+    games/<date>-<away>-<home>/   JavaScript image looper and link-preview card
+    sitemap.xml, robots.txt       for search engines
+
+Radar frames stay where the build renders them, games/<ESPN id>/fNNN.gif.
+Pages from the old frames layout (main.html, about.html,
+games/<id>/loop.html) become redirects, so links already shared still work.
 
 Everything is generated from the manifest, so the HTML can be rebuilt without
 re-rendering any plots:
@@ -50,6 +53,7 @@ def _preview_meta(url: str, title: str, description: str, image: str, alt: str,
     t, d, a = escape(title), escape(description), escape(alt)
     tags = [
         '<META CHARSET="utf-8">' if charset else "",
+        f'<LINK REL="canonical" HREF="{escape(url)}">',
         f'<META NAME="description" CONTENT="{d}">',
         '<META PROPERTY="og:type" CONTENT="website">',
         '<META PROPERTY="og:site_name" CONTENT="Kickoff Weather">',
@@ -62,7 +66,7 @@ def _preview_meta(url: str, title: str, description: str, image: str, alt: str,
         f'<META NAME="twitter:site" CONTENT="{X_HANDLE}">',
     ]
     if large:
-        tags[8:8] = ['<META PROPERTY="og:image:width" CONTENT="1200">',
+        tags[9:9] = ['<META PROPERTY="og:image:width" CONTENT="1200">',
                      '<META PROPERTY="og:image:height" CONTENT="630">']
     return "\n".join(t for t in tags if t) + "\n"
 
@@ -87,20 +91,6 @@ DO_NOT_EDIT = "<!-- NOTE: created by football_weather/webpage.py.  DO NOT EDIT T
 # Table cell colors by game status (class names in the style sheet below).
 STATUS_CLASS = {"forecast": "r", "partial": "p", "waiting": "tf", "indoor": "x",
                 "unknown_venue": "x"}
-
-MAIN_STYLE = """<STYLE type="text/css">
- H2 {text-align: center; font-size: 14pt; color: #440044}
- TD {font-size:12pt;}
- TH {background-color:#ABB4C4;}
- TD.r {background-color:#43EBCD;}
- TD.ri {background-color:#38E0C2;}
- TD.p {background-color:#BBEBEB;}
- TD.tf {background-color:#EEC4B4;}
- TD.x {background-color:#DDDDDD;}
- TD.k {background-color:#FFFF99;}
-</STYLE>
-"""
-
 
 def _t(iso: str) -> datetime:
     return datetime.fromisoformat(iso)
@@ -131,6 +121,19 @@ def _run_cell(g: dict) -> str:
     return f"{run:%HZ %a} <FONT SIZE=-1>(until {_t(c['last_allowed']):%HZ})</FONT>"
 
 
+def game_slug(g: dict) -> str:
+    """URL name for a game: kickoff date (Eastern) and teams, e.g. 2026-12-13-nyg-sea.
+
+    A team plays at most once a day, so this is unique."""
+    day = _t(g["kickoff"]).astimezone(EASTERN).strftime("%Y-%m-%d")
+    return f"{day}-{g['away']}-{g['home']}".lower()
+
+
+def game_path(g: dict) -> str:
+    """A game page's path from the site root, with the trailing slash."""
+    return f"games/{game_slug(g)}/"
+
+
 def write_site(out: Path, manifest: dict) -> None:
     out = Path(out)
     games = manifest["games"]
@@ -141,35 +144,50 @@ def write_site(out: Path, manifest: dict) -> None:
     for f in STATIC.iterdir():
         if f.is_file():
             shutil.copyfile(f, out / f.name)
-    (out / "index.html").write_text(_index())
-    (out / "nav.html").write_text(_nav(days))
-    (out / "status.html").write_text(_status(manifest))
-    (out / "main.html").write_text(_main(manifest, days))
-    (out / "about.html").write_text(_about())
+    (out / "index.html").write_text(_home(manifest, days))
+    (out / "about").mkdir(exist_ok=True)
+    (out / "about" / "index.html").write_text(_about())
+    # Pages of the old frames layout, kept as redirects for links already out there.
+    (out / "main.html").write_text(_redirect("./", _site_meta()))
+    (out / "about.html").write_text(_redirect("about/", _site_meta("about/")))
     for g in games:
         if g["frames"]:
-            path = out / "games" / g["id"] / "loop.html"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            write_card(out, g, _kickoff_frame(g), path.parent / "card.png", X_HANDLE)
-            path.write_text(_loop(manifest, g))
+            page = out / game_path(g)
+            page.mkdir(parents=True, exist_ok=True)
+            write_card(out, g, _kickoff_frame(g), page / "card.png", X_HANDLE)
+            (page / "index.html").write_text(_loop(manifest, g))
+            old = out / "games" / g["id"] / "loop.html"
+            old.parent.mkdir(parents=True, exist_ok=True)
+            old.write_text(_redirect(f"../../{game_path(g)}", _game_meta(g)))
+    (out / "sitemap.xml").write_text(_sitemap(manifest))
+    (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {_site_url()}/sitemap.xml\n")
 
 
-def _index() -> str:
-    return f"""<HTML>
+def _redirect(to: str, meta: str) -> str:
+    """A page that sends visitors on to `to` (relative).  It keeps the link-preview
+    tags of the new page, whose canonical URL tells search engines where it moved."""
+    return f"""<!DOCTYPE html>
+<HTML>
 <HEAD>
-<TITLE>{TITLE}</TITLE>
-{_site_meta()}{_icon_links()}</HEAD>
-<FRAMESET COLS = "150,*">
-  <FRAME SRC = "nav.html" NAME = "nav" MARGINWIDTH = 0>
-  <FRAMESET ROWS = "5%,*"  FRAMEBORDER=0>
-    <FRAME SRC = "status.html" NAME = "status" SCROLLING="NO" MARGINHEIGHT=1 FRAMEBORDER=0>
-    <FRAME SRC = "main.html" NAME = "main">
-  </FRAMESET>
-<NOFRAMES>
-Your browser does not support frames.  Go to the <A HREF="main.html">forecast table</A>.
-</NOFRAMES>
-</FRAMESET>
+<TITLE>Moved</TITLE>
+{meta}<META NAME="robots" CONTENT="noindex">
+<META http-equiv="REFRESH" content="0; url={to}">
+</HEAD>
+<BODY>This page has moved <A HREF="{to}">here</A>.</BODY>
 </HTML>
+"""
+
+
+def _sitemap(manifest: dict) -> str:
+    base = _site_url()
+    lastmod = _t(manifest["generated"]).strftime("%Y-%m-%d")
+    paths = ["", "about/"] + [game_path(g) for g in manifest["games"] if g["frames"]]
+    urls = "\n".join(f"  <url><loc>{escape(base)}/{escape(p)}</loc><lastmod>{lastmod}</lastmod></url>"
+                     for p in paths)
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+{urls}
+</urlset>
 """
 
 
@@ -178,45 +196,63 @@ def _day_heading(key: str) -> str:
     return f"{d:%A} {d.day} {d:%B %Y}"
 
 
+# The sidebar used to be its own frame; it now scrolls with the page on narrow
+# screens and stays put beside the table on wide ones.
+HOME_STYLE = """<STYLE type="text/css">
+ BODY {margin: 0; background-color: #EEEEEE; font-family: "Times New Roman", serif;}
+ #page {display: flex; align-items: flex-start;}
+ #nav {flex: 0 0 150px; position: sticky; top: 0; max-height: 100vh; overflow-y: auto;
+  text-align: center; padding: 8px 4px; box-sizing: border-box; border-right: 2px solid #CCCCDD;}
+ #nav A {font-family: "Trebuchet MS", Helvetica; font-weight: bold; color: #333366;
+  font-size: 12pt; text-decoration: none; line-height: 125%;}
+ #nav A:hover {color: red;}
+ #nav .head {color: #440044; font-size: 14pt;}
+ #content {flex: 1; min-width: 0;}
+ #status {background-color: #99CCFF; padding: 4px 8px; font-size: 12pt;}
+ #main {padding: 0 8px 8px;}
+ .tablewrap {overflow-x: auto;}
+ H1 {text-align: center; color: #330033;}
+ H2 {text-align: center; font-size: 14pt; color: #440044; scroll-margin-top: 8px;}
+ TD {font-size: 12pt;}
+ TH {background-color: #ABB4C4;}
+ TD.r {background-color: #43EBCD;}
+ TD.ri {background-color: #38E0C2;}
+ TD.p {background-color: #BBEBEB;}
+ TD.tf {background-color: #EEC4B4;}
+ TD.x {background-color: #DDDDDD;}
+ TD.k {background-color: #FFFF99;}
+ @media (max-width: 700px) {
+  #page {display: block;}
+  #nav {position: static; max-height: none; border-right: none; border-bottom: 2px solid #CCCCDD;}
+ }
+</STYLE>
+"""
+
+
 def _nav(days: dict[str, list[dict]]) -> str:
     day_links = "\n".join(
-        f'    <A TARGET = "main" HREF="main.html#d{k}">{datetime.strptime(k, "%Y%m%d"):%a %b} '
-        f"{int(k[6:])}</A><br>" for k in days)
-    game_links = []
-    for k, gs in days.items():
-        for g in gs:
-            if g["frames"]:
-                game_links.append(
-                    f'    <A TARGET = "_top" HREF="games/{g["id"]}/loop.html">{escape(g["name"])}</A><br>')
-    return f"""<html>
-<HEAD>
-<TITLE>Index Navigation</TITLE>
-<STYLE type="text/css">
- A  {{text-align: center; font-family: "Trebuchet MS", Helvetica; font-weight: bold;
- color: #333366; font-size: 12pt; text-decoration: none; line-height: 125%;}}
- A:visited {{color: #333366;}}
- A:hover {{color: red;}}
-</STYLE>
-</HEAD>
-<BODY BGCOLOR="#EEEEEE">
-<CENTER><FONT COLOR=#440044 SIZE=+2>NFL Forecast Navigation</FONT>
+        f'    <A HREF="#d{k}">{datetime.strptime(k, "%Y%m%d"):%a %b} {int(k[6:])}</A><br>'
+        for k in days)
+    game_links = "\n".join(
+        f'    <A HREF="{game_path(g)}">{escape(g["name"])}</A><br>'
+        for gs in days.values() for g in gs if g["frames"])
+    return f"""<NAV id="nav">
+<span class="head">NFL Forecast Navigation</span>
 <HR>
-    <A TARGET = "_top" HREF="index.html">Home</A><br>
-    <A TARGET = "main" HREF="main.html#top">Top</A><br>
+    <A HREF="#top">Top</A><br>
 <HR>
-<FONT COLOR=#440044 SIZE=+1>Game Days</FONT><br>
+<span class="head">Game Days</span><br>
 {day_links}
 <HR>
-<FONT COLOR=#440044 SIZE=+1>Loops</FONT><br>
-{chr(10).join(game_links) or "    <I>none yet</I><br>"}
+<span class="head">Loops</span><br>
+{game_links or "    <I>none yet</I><br>"}
 <HR>
-    <A TARGET = "main" HREF="about.html">About These Forecasts</A><br>
-    <A TARGET = "_top" HREF="https://registry.opendata.aws/noaa-rrfs-ops/"><FONT COLOR=#990033>RRFS Data</FONT></A><br>
-    <A TARGET = "_top" HREF="manifest.json">manifest.json</A>
+    <A HREF="about/">About These Forecasts</A><br>
+    <A HREF="https://x.com/kickoffwx">{X_HANDLE} on X</A><br>
+    <A HREF="https://registry.opendata.aws/noaa-rrfs-ops/"><FONT COLOR=#990033>RRFS Data</FONT></A><br>
+    <A HREF="manifest.json">manifest.json</A>
 <HR>
-</CENTER>
-</BODY>
-</HTML>
+</NAV>
 """
 
 
@@ -224,21 +260,8 @@ def _status(manifest: dict) -> str:
     runs = sorted({g["cycle"]["init"] for g in manifest["games"] if g.get("cycle")})
     runs_text = ", ".join(_cycle_name(r, year=False) for r in runs) or "none yet"
     n = sum(len(g["frames"]) for g in manifest["games"])
-    return f"""<html>
-<body bgcolor=#99CCFF>
-<META http-equiv='REFRESH' content='150'>
-<STYLE type='text/css'>
-TD {{font-size: 12pt; font-weight: normal; color:#000000;}}
-TD.done {{color:#000000;}}
-TD.wait {{background-color:#B3B09E; color:#000000;}}
-</STYLE>
-<table><tr>
-<td><a target='_top' href='index.html'>RRFS</a></td>
-<td class=done>runs in use: {runs_text}</td>
-<td>&nbsp;|&nbsp;</td><td class=done>{n} images</td>
-<td>&nbsp;|&nbsp;</td><td class=done>built {_unix_date(_t(manifest["generated"]))}</td>
-</tr></table></BODY></HTML>
-"""
+    return (f'<DIV id="status">RRFS runs in use: {runs_text} &nbsp;|&nbsp; {n} images'
+            f' &nbsp;|&nbsp; built {_unix_date(_t(manifest["generated"]))}</DIV>\n')
 
 
 def _summary(f: dict) -> str:
@@ -256,7 +279,7 @@ def _kickoff_frame(g: dict) -> dict | None:
     return min(g["frames"], key=lambda f: abs((_t(f["valid"]) - k).total_seconds()))
 
 
-def _main(manifest: dict, days: dict[str, list[dict]]) -> str:
+def _home(manifest: dict, days: dict[str, list[dict]]) -> str:
     now = _t(manifest["generated"])
     spinup = manifest["settings"]["spinup"]
     ncols = max([len(g["frames"]) for g in manifest["games"]] + [1])
@@ -278,7 +301,7 @@ def _main(manifest: dict, days: dict[str, list[dict]]) -> str:
                     cells.append(f'<TD class={c}><A HREF="{f["image"]}">{f["fhr"]}</A></TD>')
                 cells += [f"<TD class={cls}></TD>"] * (ncols - len(g["frames"]))
                 rows.append(
-                    f"<TR>{first}<TD class={cls}><A HREF=\"games/{g['id']}/loop.html\">LOOP</A></TD>"
+                    f'<TR>{first}<TD class={cls}><A HREF="{game_path(g)}">LOOP</A></TD>'
                     f"<TD class={cls}>{_run_cell(g)}</TD>"
                     + "".join(cells) + f"<TD class={cls}>{_summary(kf)}</TD></TR>")
             else:
@@ -286,31 +309,33 @@ def _main(manifest: dict, days: dict[str, list[dict]]) -> str:
                 rows.append(f"<TR>{first}<TD class={cls}></TD>"
                             f"<TD class={cls} COLSPAN={ncols + 2}><I>{msg}</I></TD></TR>")
         sections.append(f"""
-<a name='d{key}'>
-<H2> {_day_heading(key)}</A></H2>
+<H2 id="d{key}">{_day_heading(key)}</H2>
+<DIV class="tablewrap">
 <TABLE BORDER=1 CELLSPACING=0 CELLPADDING=1 ALIGN=CENTER>
 <TR>
  <TH>Game</TH><TH>Kickoff</TH><TH>Stadium</TH><TH>Loop</TH><TH>RRFS Run</TH><TH COLSPAN={ncols} ALIGN=CENTER>Forecast Hour</TH><TH>At Kickoff</TH>
 </TR>
 {chr(10).join(rows)}
 </TABLE>
+</DIV>
 <BR>""")
 
     if not sections:
         sections.append("<P><CENTER><I>No games found in the next 8 days.</I></CENTER>")
     return f"""<!DOCTYPE html>
-<HTML>
+<HTML LANG="en">
 <!-- As of {_unix_date(now)}, creating on github -->
-{DO_NOT_EDIT * 4}<BASE TARGET="_top" >
-<HEAD>
-<TITLE> {TITLE}</TITLE>
-{_site_meta("main.html", charset=False)}{_icon_links()}<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+{DO_NOT_EDIT * 4}<HEAD>
+<TITLE>{TITLE}</TITLE>
+{_site_meta()}{_icon_links()}<META NAME="viewport" CONTENT="width=device-width, initial-scale=1">
 <META http-equiv="REFRESH" content="300">
 <META http-equiv="Pragma" content="no-cache">
-{MAIN_STYLE}</HEAD>
-<BODY BGCOLOR=#EEEEEE>
-<a name="top">
-<CENTER><H1><FONT COLOR="#330033"> {TITLE}</FONT></H1></CENTER>
+{HOME_STYLE}</HEAD>
+<BODY>
+<DIV id="page">
+{_nav(days)}<DIV id="content">
+{_status(manifest)}<MAIN id="main">
+<H1 id="top">{TITLE}</H1>
 <HR WIDTH=70%>
 <FONT COLOR=#440044>LAST UPDATE:</FONT>
 {_unix_date(now)}<P>
@@ -326,17 +351,22 @@ Indoor stadiums are not plotted.
 <HR WIDTH=70%>
 <CENTER><FONT SIZE=-1>Plots made from NOAA operational RRFS output.
 Not an official forecast.  Questions?  Open an issue on GitHub.</FONT></CENTER>
+</MAIN>
+</DIV>
+</DIV>
 </BODY>
 </HTML>
 """
 
 
 def _about() -> str:
-    return f"""<HTML>
+    return f"""<!DOCTYPE html>
+<HTML LANG="en">
 <HEAD><TITLE>About These Forecasts</TITLE>
-{_site_meta("about.html")}{_icon_links()}</HEAD>
+{_site_meta("about/")}{_icon_links("../")}<META NAME="viewport" CONTENT="width=device-width, initial-scale=1">
+</HEAD>
 <BODY BGCOLOR=#EEEEEE>
-<CENTER><H2><FONT COLOR="#330033">About These Forecasts</FONT></H2></CENTER>
+<CENTER><H1><FONT COLOR="#330033">About These Forecasts</FONT></H1></CENTER>
 <HR WIDTH=70%>
 <P>The plots show <B>composite reflectivity</B> (the strongest simulated radar echo in
 the column) from NOAA's <B>Rapid Refresh Forecast System (RRFS)</B>, a 3 km model that
@@ -361,7 +391,7 @@ much higher, and precipitation type at the model grid point nearest the stadium.
 <P>Data: <A HREF="https://registry.opendata.aws/noaa-rrfs-ops/">NOAA RRFS on the AWS
 Open Data Registry</A>.  Schedule: ESPN.
 <HR WIDTH=70%>
-<A HREF="main.html">Back to the forecast table</A>
+<A HREF="../">Back to the forecast table</A>
 </BODY>
 </HTML>
 """
@@ -376,8 +406,8 @@ def _game_meta(g: dict) -> str:
     # The card changes with each new run; a version keeps X from showing a stale cached one.
     version = _t(g["cycle"]["init"]).strftime("%Y%m%d%H") if g.get("cycle") else "0"
     return _preview_meta(
-        f"{base}/games/{g['id']}/loop.html", f"{g['name']}: Kickoff Weather Forecast",
-        description, f"{base}/games/{g['id']}/card.png?v={version}",
+        f"{base}/{game_path(g)}", f"{g['name']}: Kickoff Weather Forecast",
+        description, f"{base}/{game_path(g)}card.png?v={version}",
         f"Forecast radar near {g['venue']} at kickoff, with conditions at the stadium",
         large=True)
 
@@ -389,7 +419,8 @@ def _loop(manifest: dict, g: dict) -> str:
     labels = ",\n".join(f'  "F{f["fhr"]:03d}  {escape(f["label"])}"' for f in frames)
     frame_links = " ".join(
         f'<A HREF="javascript:go({i})">{f["fhr"]}</A>' for i, f in enumerate(frames))
-    return f"""<HTML>
+    return f"""<!DOCTYPE html>
+<HTML LANG="en">
 <HEAD>
 <TITLE>{escape(g["name"])} - RRFS Loop</TITLE>
 {_game_meta(g)}{_icon_links("../../")}<SCRIPT LANGUAGE="JavaScript">
@@ -453,7 +484,7 @@ RRFS {_cycle_name(g["cycle"]["init"])} run{" (final)" if g["cycle"]["final"] els
 <BR>
 Frames: {frame_links}
 <HR WIDTH=70%>
-<A HREF="../../index.html">Back to NFL Forecasts</A>
+<A HREF="../../">Back to NFL Forecasts</A>
 </CENTER>
 </BODY>
 </HTML>
