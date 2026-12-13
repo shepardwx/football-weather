@@ -47,14 +47,22 @@ jobs:
           path: ~/.local/share/cartopy
           key: naturalearth-v1
 
+      # Asks GitHub for the live site's address (the custom domain if one is set,
+      # e.g. https://kickoffwx.com), so the skip check follows any domain change.
+      - name: Get Pages site address
+        id: pages
+        uses: actions/configure-pages@v5
+
       - name: Build site
         id: build
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+          FORCE: ${{ inputs.force }}
         run: |
-          if [ "${{ inputs.force }}" = "true" ]; then
+          if [ "$FORCE" = "true" ]; then
             football-weather-build --out site
           else
-            football-weather-build --out site \
-              --skip-if-published "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/manifest.json"
+            football-weather-build --out site --skip-if-published "$SITE_URL/manifest.json"
           fi
 
       - name: Upload site
