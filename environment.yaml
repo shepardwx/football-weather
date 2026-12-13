@@ -1,0 +1,8 @@
+name: football-weather
+
+channels:
+  - conda-forge
+
+dependencies:
+    - pandas
+    - numpy

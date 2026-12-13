@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64.0", "wheel", "setuptools_scm>=8.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crashlens"
+dynamic = ["version"]
+authors = [
+    {name = "Nicholas Shepard", email = "shepardnick1322@gmail.com"}
+]
+description = "Visualizing uncertainty in the weather forecast, for NFL games."
+readme = "README.md"
+dependencies = [
+    "numpy>=1.25",
+    "pandas>=2.1"
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent"
+]
+[tool.setuptools_scm]
