@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Past-games archive (a checkout of the archive branch in CI)
+/archive

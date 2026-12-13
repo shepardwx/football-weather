@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import rrfs
+from . import archive, rrfs
 from .render import Crop, kickoff_label, make_crop, render_frame
 from .schedule import Game, upcoming_games
 from .stadiums import Stadium, find_stadium
@@ -149,11 +149,15 @@ def plan_signature(games: list[dict]) -> dict:
 
 
 def build(out: Path, now: datetime, s: Settings, days: int, forced: datetime | None = None,
-          only: set[str] | None = None, published_url: str | None = None) -> dict | None:
+          only: set[str] | None = None, published_url: str | None = None,
+          archive_dir: Path | None = None) -> dict | None:
     """Build the site into `out`. Returns the manifest, or None if skipped.
 
     With `published_url` (the live site's manifest.json), the build is skipped
     when that site already shows the same run for every game.
+
+    With `archive_dir`, past games are copied from that archive into the site,
+    and games that now have their final run are added to it (see archive.py).
     """
     session = rrfs.make_session()
     games = upcoming_games(now, days=days, game_hours=s.post, session=session)
@@ -200,13 +204,19 @@ def build(out: Path, now: datetime, s: Settings, days: int, forced: datetime | N
             })
         del fields  # free this hour's arrays before fetching the next
 
+    current = [_game_entry(p, s) for p in plans]
+    past = (archive.restore(archive_dir, out, {g["id"] for g in current})
+            if archive_dir else [])
     manifest = {
         "generated": now.isoformat(),
         "settings": asdict(s),
-        "games": [_game_entry(p, s) for p in plans],
+        "games": current,
+        "past": past,
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
     write_site(out, manifest)
+    if archive_dir and forced is None:  # a forced test run is not the real forecast
+        archive.update(archive_dir, out, current)
     log.info("wrote %s", out)
     return manifest
 
@@ -257,6 +267,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--skip-if-published", metavar="URL",
                     help="live manifest.json URL; skip the build if every game already shows "
                          "the run it would get")
+    ap.add_argument("--archive", type=Path, metavar="DIR",
+                    help="past-games archive (in CI, a checkout of the archive branch): "
+                         "past games are kept on the site and final games are added to it")
     args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
@@ -265,7 +278,7 @@ def main(argv: list[str] | None = None) -> None:
     only = set(args.only.split(",")) if args.only else None
     settings = Settings(args.pre, args.post, args.spinup, args.cycle_step)
     manifest = build(args.out, datetime.now(timezone.utc), settings, args.days, forced, only,
-                     args.skip_if_published)
+                     args.skip_if_published, args.archive)
     # In GitHub Actions, tell later steps whether there is a new site to deploy.
     if gh_output := os.environ.get("GITHUB_OUTPUT"):
         with open(gh_output, "a") as f:

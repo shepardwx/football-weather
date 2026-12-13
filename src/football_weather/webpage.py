@@ -6,6 +6,7 @@ can be linked, shared and indexed:
     index.html                    forecast table, with a navigation sidebar
     about/index.html              notes on the data
     games/<date>-<away>-<home>/   JavaScript image looper and link-preview card
+    games/index.html              past games (from the archive; see archive.py)
     sitemap.xml, robots.txt       for search engines
 
 Radar frames stay where the build renders them, games/<ESPN id>/fNNN.gif.
@@ -150,15 +151,19 @@ def write_site(out: Path, manifest: dict) -> None:
     # Pages of the old frames layout, kept as redirects for links already out there.
     (out / "main.html").write_text(_redirect("./", _site_meta()))
     (out / "about.html").write_text(_redirect("about/", _site_meta("about/")))
-    for g in games:
+    past = manifest.get("past", [])
+    for g in games + past:
         if g["frames"]:
             page = out / game_path(g)
             page.mkdir(parents=True, exist_ok=True)
-            write_card(out, g, _kickoff_frame(g), page / "card.png", X_HANDLE)
+            if not (page / "card.png").exists():  # archived games bring their card
+                write_card(out, g, _kickoff_frame(g), page / "card.png", X_HANDLE)
             (page / "index.html").write_text(_loop(manifest, g))
             old = out / "games" / g["id"] / "loop.html"
             old.parent.mkdir(parents=True, exist_ok=True)
             old.write_text(_redirect(f"../../{game_path(g)}", _game_meta(g)))
+    (out / "games").mkdir(exist_ok=True)
+    (out / "games" / "index.html").write_text(_past(manifest))
     (out / "sitemap.xml").write_text(_sitemap(manifest))
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {_site_url()}/sitemap.xml\n")
 
@@ -181,9 +186,13 @@ def _redirect(to: str, meta: str) -> str:
 def _sitemap(manifest: dict) -> str:
     base = _site_url()
     lastmod = _t(manifest["generated"]).strftime("%Y-%m-%d")
-    paths = ["", "about/"] + [game_path(g) for g in manifest["games"] if g["frames"]]
-    urls = "\n".join(f"  <url><loc>{escape(base)}/{escape(p)}</loc><lastmod>{lastmod}</lastmod></url>"
-                     for p in paths)
+    pages = [("", lastmod), ("about/", lastmod), ("games/", lastmod)]
+    pages += [(game_path(g), lastmod) for g in manifest["games"] if g["frames"]]
+    # A past game's page stopped changing when its final run came in.
+    pages += [(game_path(g), _t(g["cycle"]["init"]).strftime("%Y-%m-%d"))
+              for g in manifest.get("past", [])]
+    urls = "\n".join(f"  <url><loc>{escape(base)}/{escape(p)}</loc><lastmod>{d}</lastmod></url>"
+                     for p, d in pages)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 {urls}
@@ -213,6 +222,8 @@ HOME_STYLE = """<STYLE type="text/css">
  .tablewrap {overflow-x: auto;}
  H1 {text-align: center; color: #330033;}
  H2 {text-align: center; font-size: 14pt; color: #440044; scroll-margin-top: 8px;}
+ H3 {text-align: center; font-size: 12pt; color: #440044; margin: 14px 0 4px;}
+ TABLE.past {width: 100%; max-width: 960px;}
  TD {font-size: 12pt;}
  TH {background-color: #ABB4C4;}
  TD.r {background-color: #43EBCD;}
@@ -247,6 +258,7 @@ def _nav(days: dict[str, list[dict]]) -> str:
 <span class="head">Loops</span><br>
 {game_links or "    <I>none yet</I><br>"}
 <HR>
+    <A HREF="games/">Past Games</A><br>
     <A HREF="about/">About These Forecasts</A><br>
     <A HREF="https://x.com/kickoffwx">{X_HANDLE} on X</A><br>
     <A HREF="https://registry.opendata.aws/noaa-rrfs-ops/"><FONT COLOR=#990033>RRFS Data</FONT></A><br>
@@ -397,6 +409,97 @@ Open Data Registry</A>.  Schedule: ESPN.
 """
 
 
+POSTSEASON = {1: "Wild Card Round", 2: "Divisional Round", 3: "Conference Championships",
+              4: "Pro Bowl", 5: "Super Bowl"}
+
+
+def _season_week(g: dict) -> tuple[int, str]:
+    """(season, week heading).  The season is the year it started; ESPN restarts
+    week numbers at 1 for the postseason, which is played in January and February."""
+    k = _t(g["kickoff"]).astimezone(EASTERN)
+    season = k.year if k.month >= 3 else k.year - 1
+    week = g.get("week")
+    if k.month <= 2 and week in POSTSEASON:
+        return season, POSTSEASON[week]
+    return season, f"Week {week}" if week else "Other games"
+
+
+def weather_flags(g: dict) -> list[str]:
+    """Short notes on weather that matters for a game, over its whole window."""
+    kf = _kickoff_frame(g)
+    s = [f["at_stadium"] for f in g["frames"]]
+    flags = []
+    precip = []
+    for x in s:
+        if x["precip"] != "None" and x["precip"] not in precip:
+            precip.append(x["precip"])
+    flags += precip
+    if max(x["wind_mph"] for x in s) >= 15 or max(x["gust_mph"] for x in s) >= 25:
+        flags.append(f"Wind (gusts to {max(x['gust_mph'] for x in s)} mph)")
+    if kf["at_stadium"]["temp_f"] <= 32:
+        flags.append(f"Freezing ({kf['at_stadium']['temp_f']}F)")
+    return flags
+
+
+def _past(manifest: dict) -> str:
+    past = manifest.get("past", [])
+    groups: dict[tuple[int, str], list[dict]] = defaultdict(list)
+    for g in past:  # newest first, so groups come out newest first too
+        groups[_season_week(g)].append(g)
+    sections, season = [], None
+    for (yr, week), gs in groups.items():
+        if yr != season:
+            season = yr
+            sections.append(f'<H2 id="s{yr}">{yr} Season</H2>')
+        rows = []
+        for g in sorted(gs, key=lambda g: g["kickoff"]):
+            flags = weather_flags(g)
+            cls = "k" if flags else "r"
+            rows.append(
+                f'<TR><TD class={cls}><A HREF="{game_slug(g)}/"><B>{escape(g["name"])}</B></A></TD>'
+                f"<TD class={cls}>{_t(g['kickoff']).astimezone(EASTERN):%a %b} "
+                f"{_t(g['kickoff']).astimezone(EASTERN).day}</TD>"
+                f"<TD class={cls}>{escape(g['venue'] or '?')}</TD>"
+                f"<TD class={cls}>{_summary(_kickoff_frame(g))}</TD>"
+                f"<TD class={cls}>{escape(', '.join(flags)) or '&nbsp;'}</TD>"
+                f"<TD class={cls}>{_cycle_name(g['cycle']['init'], year=False)}</TD></TR>")
+        sections.append(f"""<H3>{week}</H3>
+<DIV class="tablewrap">
+<TABLE CLASS="past" BORDER=1 CELLSPACING=0 CELLPADDING=2 ALIGN=CENTER>
+<TR><TH>Game</TH><TH>Date</TH><TH>Stadium</TH><TH>At Kickoff</TH><TH>Weather</TH><TH>RRFS Run</TH></TR>
+{chr(10).join(rows)}
+</TABLE>
+</DIV>""")
+    if not sections:
+        sections.append("<P><CENTER><I>No past games yet: games are added here once "
+                        "they have their final forecast.</I></CENTER>")
+    base = _site_url()
+    meta = _preview_meta(f"{base}/games/", "Past Games: Kickoff Weather",
+                         "The final RRFS radar forecast for every outdoor NFL game, "
+                         "kept after the game.", f"{base}/icon-512.png",
+                         "Radar scope with a football at its center", large=False)
+    return f"""<!DOCTYPE html>
+<HTML LANG="en">
+{DO_NOT_EDIT}<HEAD>
+<TITLE>Past Games - {TITLE}</TITLE>
+{meta}{_icon_links("../")}<META NAME="viewport" CONTENT="width=device-width, initial-scale=1">
+{HOME_STYLE}</HEAD>
+<BODY>
+<MAIN id="main">
+<H1>Past Games</H1>
+<P ALIGN=CENTER>The final forecast for each outdoor game, as it stood at kickoff.
+<FONT STYLE="background-color:#FFFF99">Yellow</FONT> rows had precipitation, wind,
+or freezing temperatures in the forecast.  Click a game for its radar loop.
+<BR><A HREF="../">Back to the forecast table</A></P>
+{chr(10).join(sections)}
+<HR WIDTH=70%>
+<CENTER><A HREF="../">Back to the forecast table</A></CENTER>
+</MAIN>
+</BODY>
+</HTML>
+"""
+
+
 def _game_meta(g: dict) -> str:
     base = _site_url()
     frame = _kickoff_frame(g)
@@ -484,7 +587,7 @@ RRFS {_cycle_name(g["cycle"]["init"])} run{" (final)" if g["cycle"]["final"] els
 <BR>
 Frames: {frame_links}
 <HR WIDTH=70%>
-<A HREF="../../">Back to NFL Forecasts</A>
+<A HREF="../../">Back to NFL Forecasts</A> &nbsp;|&nbsp; <A HREF="../">Past Games</A>
 </CENTER>
 </BODY>
 </HTML>
