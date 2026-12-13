@@ -4,5 +4,14 @@ channels:
   - conda-forge
 
 dependencies:
-    - pandas
-    - numpy
+  - python>=3.11
+  - pandas
+  - numpy
+  - requests
+  - matplotlib
+  - cartopy
+  - eccodes
+  - python-eccodes
+  - pip
+  - pip:
+      - -e .
