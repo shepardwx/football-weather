@@ -13,6 +13,7 @@ import argparse
 import json
 import logging
 import math
+import os
 import shutil
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -86,13 +87,21 @@ def plan_game(game: Game, init: datetime, now: datetime, pre: float, post: float
 
 
 def build(out: Path, now: datetime, init: datetime | None, days: int, pre: float, post: float,
-          only: set[str] | None = None) -> dict:
+          only: set[str] | None = None, published_url: str | None = None) -> dict | None:
+    """Build the site into `out`. Returns the manifest, or None if skipped.
+
+    With `published_url` (the live site's manifest.json), the build is skipped
+    when that site already shows the newest RRFS cycle.
+    """
     session = rrfs.make_session()
     games = upcoming_games(now, days=days, game_hours=post, session=session)
     if only:
         games = [g for g in games if g.id in only or g.home in only or g.away in only]
     init = init or rrfs.latest_extended_cycle(now, session=session)
     log.info("RRFS cycle %s, %d games", f"{init:%Y-%m-%d %HZ}", len(games))
+    if published_url and _published_cycle(published_url, session) == init.isoformat():
+        log.info("%s already shows this cycle; nothing to do", published_url)
+        return None
 
     plans = [plan_game(g, init, now, pre, post) for g in games]
     by_hour: dict[int, list[GamePlan]] = defaultdict(list)
@@ -138,6 +147,17 @@ def build(out: Path, now: datetime, init: datetime | None, days: int, pre: float
     return manifest
 
 
+def _published_cycle(url: str, session) -> str | None:
+    """RRFS init time shown by the live site, or None if it can't be read."""
+    try:
+        resp = session.get(url, timeout=30)
+        resp.raise_for_status()
+        return resp.json()["cycle"]["init"]
+    except Exception as exc:  # first deploy, site down, bad JSON: just rebuild
+        log.info("could not read %s (%s); building", url, exc)
+        return None
+
+
 def _game_entry(p: GamePlan) -> dict:
     g, s = p.game, p.stadium
     return {
@@ -160,13 +180,20 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--pre", type=float, default=2, help="hours before kickoff to render")
     ap.add_argument("--post", type=float, default=4, help="hours after kickoff to render")
     ap.add_argument("--only", help="comma-separated game ids or team abbreviations (for testing)")
+    ap.add_argument("--skip-if-published", metavar="URL",
+                    help="live manifest.json URL; skip the build if it already shows the latest cycle")
     args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     init = (datetime.strptime(args.cycle, "%Y%m%d%H").replace(tzinfo=timezone.utc)
             if args.cycle else None)
     only = set(args.only.split(",")) if args.only else None
-    build(args.out, datetime.now(timezone.utc), init, args.days, args.pre, args.post, only)
+    manifest = build(args.out, datetime.now(timezone.utc), init, args.days, args.pre, args.post,
+                     only, args.skip_if_published)
+    # In GitHub Actions, tell later steps whether there is a new site to deploy.
+    if gh_output := os.environ.get("GITHUB_OUTPUT"):
+        with open(gh_output, "a") as f:
+            f.write(f"built={'true' if manifest is not None else 'false'}\n")
 
 
 if __name__ == "__main__":
