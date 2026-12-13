@@ -9,6 +9,7 @@ dependencies:
   - numpy
   - requests
   - matplotlib
+  - pillow
   - cartopy
   - eccodes
   - python-eccodes

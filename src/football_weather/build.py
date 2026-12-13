@@ -18,13 +18,13 @@ import shutil
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from importlib import resources
 from pathlib import Path
 
 from . import rrfs
 from .render import Crop, kickoff_label, make_crop, render_frame
 from .schedule import Game, upcoming_games
 from .stadiums import Stadium, find_stadium
+from .webpage import write_site
 
 log = logging.getLogger("football_weather")
 
@@ -121,7 +121,7 @@ def build(out: Path, now: datetime, init: datetime | None, days: int, pre: float
         for p in by_hour[fhr]:
             if p.crop is None:
                 p.crop = make_crop(grid, p.stadium)
-            rel = Path("games") / p.game.id / f"f{fhr:03d}.png"
+            rel = Path("games") / p.game.id / f"f{fhr:03d}.gif"
             summary = render_frame(fields, p.crop, p.game, p.stadium, out / rel)
             p.frames.append({
                 "fhr": fhr,
@@ -139,10 +139,7 @@ def build(out: Path, now: datetime, init: datetime | None, days: int, pre: float
         "games": [_game_entry(p) for p in plans],
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    web = resources.files("football_weather").joinpath("web")
-    for item in web.iterdir():
-        if item.is_file():
-            (out / item.name).write_bytes(item.read_bytes())
+    write_site(out, manifest)
     log.info("wrote %s", out)
     return manifest
 

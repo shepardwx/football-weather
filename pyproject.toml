@@ -16,6 +16,7 @@ dependencies = [
     "pandas>=2.1",
     "requests>=2.31",
     "matplotlib>=3.8",
+    "pillow>=10",
     "cartopy>=0.23",
     "eccodes>=1.7",
 ]
@@ -29,6 +30,6 @@ classifiers = [
 football-weather-build = "football_weather.build:main"
 
 [tool.setuptools.package-data]
-football_weather = ["data/*.csv", "web/*"]
+football_weather = ["data/*.csv"]
 
 [tool.setuptools_scm]
