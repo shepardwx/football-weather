@@ -18,6 +18,7 @@ re-rendering any plots:
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from collections import defaultdict
 from datetime import datetime
@@ -27,6 +28,16 @@ from zoneinfo import ZoneInfo
 
 EASTERN = ZoneInfo("America/New_York")
 TITLE = "RRFS Forecasts for NFL Games"
+STATIC = Path(__file__).parent / "static"   # site icons, copied to the site root
+
+
+def _icon_links(root: str = "") -> str:
+    """<LINK> tags for the site icon; root is the relative path to the site root."""
+    return (f'<LINK REL="icon" HREF="{root}favicon.ico" SIZES="any">\n'
+            f'<LINK REL="icon" TYPE="image/png" HREF="{root}icon-192.png">\n'
+            f'<LINK REL="apple-touch-icon" HREF="{root}apple-touch-icon.png">\n')
+
+
 DO_NOT_EDIT = "<!-- NOTE: created by football_weather/webpage.py.  DO NOT EDIT THIS DIRECTLY.-->\n"
 
 # Table cell colors by game status (class names in the style sheet below).
@@ -83,6 +94,9 @@ def write_site(out: Path, manifest: dict) -> None:
     for g in games:
         days[_t(g["kickoff"]).astimezone(EASTERN).strftime("%Y%m%d")].append(g)
 
+    for f in STATIC.iterdir():
+        if f.is_file():
+            shutil.copyfile(f, out / f.name)
     (out / "index.html").write_text(_index())
     (out / "nav.html").write_text(_nav(days))
     (out / "status.html").write_text(_status(manifest))
@@ -97,7 +111,9 @@ def write_site(out: Path, manifest: dict) -> None:
 
 def _index() -> str:
     return f"""<HTML>
+<HEAD>
 <TITLE>{TITLE}</TITLE>
+{_icon_links()}</HEAD>
 <FRAMESET COLS = "150,*">
   <FRAME SRC = "nav.html" NAME = "nav" MARGINWIDTH = 0>
   <FRAMESET ROWS = "5%,*"  FRAMEBORDER=0>
@@ -243,7 +259,7 @@ def _main(manifest: dict, days: dict[str, list[dict]]) -> str:
 {DO_NOT_EDIT * 4}<BASE TARGET="_top" >
 <HEAD>
 <TITLE> {TITLE}</TITLE>
-<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+{_icon_links()}<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 <META http-equiv="REFRESH" content="300">
 <META http-equiv="Pragma" content="no-cache">
 {MAIN_STYLE}</HEAD>
@@ -272,7 +288,8 @@ Not an official forecast.  Questions?  Open an issue on GitHub.</FONT></CENTER>
 
 def _about() -> str:
     return f"""<HTML>
-<HEAD><TITLE>About These Forecasts</TITLE></HEAD>
+<HEAD><TITLE>About These Forecasts</TITLE>
+{_icon_links()}</HEAD>
 <BODY BGCOLOR=#EEEEEE>
 <CENTER><H2><FONT COLOR="#330033">About These Forecasts</FONT></H2></CENTER>
 <HR WIDTH=70%>
@@ -315,7 +332,7 @@ def _loop(manifest: dict, g: dict) -> str:
     return f"""<HTML>
 <HEAD>
 <TITLE>{escape(g["name"])} - RRFS Loop</TITLE>
-<SCRIPT LANGUAGE="JavaScript">
+{_icon_links("../../")}<SCRIPT LANGUAGE="JavaScript">
 <!--
 var images = new Array(
 {images}

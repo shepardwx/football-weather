@@ -30,6 +30,6 @@ classifiers = [
 football-weather-build = "football_weather.build:main"
 
 [tool.setuptools.package-data]
-football_weather = ["data/*.csv"]
+football_weather = ["data/*.csv", "static/*"]
 
 [tool.setuptools_scm]
