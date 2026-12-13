@@ -101,60 +101,90 @@ def kickoff_label(valid: datetime, kickoff: datetime) -> str:
 
 def _fmt_local(t: datetime, tz: ZoneInfo) -> str:
     local = t.astimezone(tz)
-    return f"{local:%a %b} {local.day}, {local:%I:%M %p}".replace(" 0", " ") + f" {local:%Z}"
+    return f"{local:%I %p %Z %a} {local.day} {local:%b}".lstrip("0")
+
+
+# Old-school plot style: no antialiasing anywhere, plain monospace text.
+ROUGH_STYLE = {
+    "lines.antialiased": False,
+    "patch.antialiased": False,
+    "text.antialiased": False,
+    "font.family": "monospace",
+    "font.size": 10,
+}
+
+COUNTIES = cfeature.NaturalEarthFeature("cultural", "admin_2_counties", "10m", facecolor="none")
+
+
+def _save_gif(fig, out_path: Path, colors: int = 64) -> None:
+    """Save the figure as a palette GIF, like plots from the 1990s."""
+    from PIL import Image
+
+    fig.canvas.draw()
+    rgb = np.asarray(fig.canvas.buffer_rgba())[..., :3]
+    img = Image.fromarray(rgb).quantize(colors=colors, method=Image.Quantize.MEDIANCUT,
+                                        dither=Image.Dither.NONE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path)
 
 
 def render_frame(fields: HourFields, crop: Crop, game: Game, stadium: Stadium,
                  out_path: Path) -> dict:
-    """Draw one frame to `out_path` and return the stadium point summary."""
+    """Draw one frame to `out_path` (a .gif) and return the stadium point summary."""
     tz = ZoneInfo(stadium.tz)
     lat = fields.grid.lat[crop.rows, crop.cols]
     lon = fields.grid.lon[crop.rows, crop.cols]
     refc = np.ma.masked_less(fields.data["refc"][crop.rows, crop.cols], REFL_LEVELS[0])
     summary = point_summary(fields, crop, stadium)
 
-    proj = ccrs.LambertConformal(central_longitude=stadium.lon, central_latitude=stadium.lat)
-    fig = plt.figure(figsize=(8, 8.6), dpi=100)
-    ax = fig.add_axes([0.03, 0.14, 0.94, 0.76], projection=proj)
-    ax.set_extent(crop.extent, crs=ccrs.PlateCarree())
-    ax.set_facecolor("#e9e9e4")
-    ax.add_feature(cfeature.OCEAN.with_scale("10m"), facecolor="#cfdbe3", zorder=0)
-    ax.add_feature(cfeature.LAKES.with_scale("10m"), facecolor="#cfdbe3", zorder=0)
+    with plt.rc_context(ROUGH_STYLE):
+        proj = ccrs.LambertConformal(central_longitude=stadium.lon,
+                                     central_latitude=stadium.lat)
+        fig = plt.figure(figsize=(8, 8.6), dpi=100, facecolor="white")
+        ax = fig.add_axes([0.04, 0.15, 0.92, 0.72], projection=proj)
+        ax.set_extent(crop.extent, crs=ccrs.PlateCarree())
+        ax.set_facecolor("white")
 
-    mesh = ax.pcolormesh(lon, lat, refc, cmap=REFL_CMAP, norm=REFL_NORM,
-                         shading="nearest", transform=ccrs.PlateCarree(), zorder=1)
+        mesh = ax.pcolormesh(lon, lat, refc, cmap=REFL_CMAP, norm=REFL_NORM, shading="nearest",
+                             antialiased=False, transform=ccrs.PlateCarree(), zorder=1)
 
-    ax.add_feature(cfeature.COASTLINE.with_scale("10m"), linewidth=0.7, edgecolor="#333", zorder=2)
-    ax.add_feature(cfeature.STATES.with_scale("10m"), linewidth=0.6, edgecolor="#555", zorder=2)
-    ax.add_feature(cfeature.BORDERS.with_scale("10m"), linewidth=0.8, edgecolor="#333", zorder=2)
+        ax.add_feature(COUNTIES, linewidth=0.5, edgecolor="#808080", zorder=2)
+        ax.add_feature(cfeature.LAKES.with_scale("10m"), facecolor="none", linewidth=1,
+                       edgecolor="black", zorder=2)
+        ax.add_feature(cfeature.COASTLINE.with_scale("10m"), linewidth=1, edgecolor="black",
+                       zorder=3)
+        ax.add_feature(cfeature.STATES.with_scale("10m"), linewidth=2, edgecolor="black",
+                       zorder=3)
+        ax.add_feature(cfeature.BORDERS.with_scale("10m"), linewidth=2, edgecolor="black",
+                       zorder=3)
+        ax.spines["geo"].set_linewidth(2)
 
-    ax.plot(stadium.lon, stadium.lat, marker="*", markersize=18, color="black",
-            markeredgecolor="white", markeredgewidth=1.5, transform=ccrs.PlateCarree(), zorder=5)
-    ax.text(stadium.lon, stadium.lat - 0.07, stadium.name, ha="center", va="top", fontsize=9,
-            fontweight="bold", transform=ccrs.PlateCarree(), zorder=5,
-            bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.8, linewidth=0))
+        ax.plot(stadium.lon, stadium.lat, marker="x", markersize=12, markeredgewidth=3,
+                color="red", transform=ccrs.PlateCarree(), zorder=5)
+        ax.text(stadium.lon, stadium.lat - 0.06, stadium.name.upper(), ha="center", va="top",
+                fontsize=10, fontweight="bold", transform=ccrs.PlateCarree(), zorder=5)
 
-    init_str = f"{fields.init:%HZ %a %b} {fields.init.day}"
-    fig.text(0.03, 0.965, "RRFS 3 km composite reflectivity (dBZ)", fontsize=13, fontweight="bold")
-    fig.text(0.03, 0.935, f"Init {init_str}  ·  Forecast hour {fields.fhr}", fontsize=10)
-    fig.text(0.97, 0.965, f"{game.name}", fontsize=13, fontweight="bold", ha="right")
-    fig.text(0.97, 0.935,
-             f"Valid {_fmt_local(fields.valid, tz)}  ·  {kickoff_label(fields.valid, game.kickoff)}",
-             fontsize=10, ha="right")
+        init, valid = fields.init, fields.valid
+        fig.text(0.04, 0.965, "RRFS 3km   Composite Reflectivity (dBZ)", fontsize=12)
+        fig.text(0.04, 0.935, f"Init:  {init:%HZ %a} {init.day} {init:%b %Y}   Fcst: {fields.fhr} h")
+        fig.text(0.04, 0.91, f"Valid: {valid:%HZ %a} {valid.day} {valid:%b %Y}"
+                             f" ({_fmt_local(valid, tz)})")
+        fig.text(0.96, 0.965, game.name, fontsize=12, fontweight="bold", ha="right")
+        fig.text(0.96, 0.935, kickoff_label(valid, game.kickoff), ha="right")
+        fig.text(0.96, 0.91, f"{stadium.city}, {stadium.state}", ha="right")
 
-    cax = fig.add_axes([0.03, 0.105, 0.94, 0.018])
-    fig.colorbar(mesh, cax=cax, orientation="horizontal", ticks=REFL_LEVELS, extend="max")
-    cax.tick_params(labelsize=8)
+        cax = fig.add_axes([0.04, 0.11, 0.92, 0.022])
+        cb = fig.colorbar(mesh, cax=cax, orientation="horizontal", ticks=REFL_LEVELS,
+                          extend="max", drawedges=True)
+        cb.outline.set_linewidth(1)
+        cb.dividers.set_linewidth(1)
 
-    s = summary
-    fig.text(0.5, 0.045,
-             f"At the stadium:  {s['temp_f']}°F   ·   Wind {s['wind_dir']} {s['wind_mph']} mph,"
-             f" gusts {s['gust_mph']}   ·   Precip: {s['precip']}",
-             ha="center", fontsize=11)
-    fig.text(0.97, 0.008, "Data: NOAA RRFS (operational) via AWS Open Data", fontsize=7,
-             ha="right", color="#666")
+        s = summary
+        fig.text(0.04, 0.05, f"AT STADIUM: {s['temp_f']}F  WIND {s['wind_dir']} "
+                             f"{s['wind_mph']} MPH G{s['gust_mph']}  PRECIP: {s['precip'].upper()}",
+                 fontsize=11)
+        fig.text(0.04, 0.015, "Data: NOAA RRFS via AWS Open Data", fontsize=8)
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path)
-    plt.close(fig)
+        _save_gif(fig, out_path)
+        plt.close(fig)
     return summary
