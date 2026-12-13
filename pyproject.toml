@@ -3,7 +3,7 @@ requires = ["setuptools>=64.0", "wheel", "setuptools_scm>=8.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "crashlens"
+name = "football-weather"
 dynamic = ["version"]
 authors = [
     {name = "Nicholas Shepard", email = "shepardnick1322@gmail.com"}
