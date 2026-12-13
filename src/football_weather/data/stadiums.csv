@@ -1,0 +1,33 @@
+team,stadium,city,state,lat,lon,roof,tz
+ARI,State Farm Stadium,Glendale,AZ,33.5276,-112.2626,retractable,America/Phoenix
+ATL,Mercedes-Benz Stadium,Atlanta,GA,33.7554,-84.4008,retractable,America/New_York
+BAL,M&T Bank Stadium,Baltimore,MD,39.2780,-76.6227,open,America/New_York
+BUF,Highmark Stadium,Orchard Park,NY,42.7738,-78.7870,open,America/New_York
+CAR,Bank of America Stadium,Charlotte,NC,35.2258,-80.8528,open,America/New_York
+CHI,Soldier Field,Chicago,IL,41.8623,-87.6167,open,America/Chicago
+CIN,Paycor Stadium,Cincinnati,OH,39.0955,-84.5161,open,America/New_York
+CLE,Huntington Bank Field,Cleveland,OH,41.5061,-81.6995,open,America/New_York
+DAL,AT&T Stadium,Arlington,TX,32.7473,-97.0945,retractable,America/Chicago
+DEN,Empower Field at Mile High,Denver,CO,39.7439,-105.0201,open,America/Denver
+DET,Ford Field,Detroit,MI,42.3400,-83.0456,dome,America/Detroit
+GB,Lambeau Field,Green Bay,WI,44.5013,-88.0622,open,America/Chicago
+HOU,NRG Stadium,Houston,TX,29.6847,-95.4107,retractable,America/Chicago
+IND,Lucas Oil Stadium,Indianapolis,IN,39.7601,-86.1639,retractable,America/Indiana/Indianapolis
+JAX,EverBank Stadium,Jacksonville,FL,30.3239,-81.6373,open,America/New_York
+KC,GEHA Field at Arrowhead Stadium,Kansas City,MO,39.0489,-94.4839,open,America/Chicago
+LAC,SoFi Stadium,Inglewood,CA,33.9535,-118.3392,dome,America/Los_Angeles
+LAR,SoFi Stadium,Inglewood,CA,33.9535,-118.3392,dome,America/Los_Angeles
+LV,Allegiant Stadium,Las Vegas,NV,36.0909,-115.1833,dome,America/Los_Angeles
+MIA,Hard Rock Stadium,Miami Gardens,FL,25.9580,-80.2389,open,America/New_York
+MIN,U.S. Bank Stadium,Minneapolis,MN,44.9737,-93.2577,dome,America/Chicago
+NE,Gillette Stadium,Foxborough,MA,42.0909,-71.2643,open,America/New_York
+NO,Caesars Superdome,New Orleans,LA,29.9511,-90.0812,dome,America/Chicago
+NYG,MetLife Stadium,East Rutherford,NJ,40.8135,-74.0745,open,America/New_York
+NYJ,MetLife Stadium,East Rutherford,NJ,40.8135,-74.0745,open,America/New_York
+PHI,Lincoln Financial Field,Philadelphia,PA,39.9008,-75.1675,open,America/New_York
+PIT,Acrisure Stadium,Pittsburgh,PA,40.4468,-80.0158,open,America/New_York
+SF,Levi's Stadium,Santa Clara,CA,37.4030,-121.9700,open,America/Los_Angeles
+SEA,Lumen Field,Seattle,WA,47.5952,-122.3316,open,America/Los_Angeles
+TB,Raymond James Stadium,Tampa,FL,27.9759,-82.5033,open,America/New_York
+TEN,Nissan Stadium,Nashville,TN,36.1665,-86.7713,open,America/Chicago
+WSH,Northwest Stadium,Landover,MD,38.9076,-76.8645,open,America/New_York
