@@ -62,9 +62,18 @@ def _kick(g: dict) -> str:
     return f"{t:%a} {t:%I:%M %p %Z}".replace(" 0", " ")
 
 
-def _cycle_name(manifest: dict) -> str:
-    init = _t(manifest["cycle"]["init"])
-    return f"{init:%HZ %a} {init.day} {init:%b %Y}"
+def _cycle_name(iso: str, year: bool = True) -> str:
+    init = _t(iso)
+    return f"{init:%HZ %a} {init.day} {init:%b}" + (f" {init:%Y}" if year else "")
+
+
+def _run_cell(g: dict) -> str:
+    """RRFS run used for a game, and whether it will still be replaced."""
+    c = g["cycle"]
+    run = _t(c["init"])
+    if c["final"]:
+        return f"{run:%HZ %a} <FONT COLOR=#990033><B>FINAL</B></FONT>"
+    return f"{run:%HZ %a} <FONT SIZE=-1>(until {_t(c['last_allowed']):%HZ})</FONT>"
 
 
 def write_site(out: Path, manifest: dict) -> None:
@@ -151,7 +160,8 @@ def _nav(days: dict[str, list[dict]]) -> str:
 
 
 def _status(manifest: dict) -> str:
-    c = manifest["cycle"]
+    runs = sorted({g["cycle"]["init"] for g in manifest["games"] if g.get("cycle")})
+    runs_text = ", ".join(_cycle_name(r, year=False) for r in runs) or "none yet"
     n = sum(len(g["frames"]) for g in manifest["games"])
     return f"""<html>
 <body bgcolor=#99CCFF>
@@ -163,7 +173,7 @@ TD.wait {{background-color:#B3B09E; color:#000000;}}
 </STYLE>
 <table><tr>
 <td><a target='_top' href='index.html'>RRFS</a></td>
-<td class=done>{_cycle_name(manifest)} run, F000-F{c["max_fhr"]:03d}</td>
+<td class=done>runs in use: {runs_text}</td>
 <td>&nbsp;|&nbsp;</td><td class=done>{n} images</td>
 <td>&nbsp;|&nbsp;</td><td class=done>built {_unix_date(_t(manifest["generated"]))}</td>
 </tr></table></BODY></HTML>
@@ -187,6 +197,7 @@ def _kickoff_frame(g: dict) -> dict | None:
 
 def _main(manifest: dict, days: dict[str, list[dict]]) -> str:
     now = _t(manifest["generated"])
+    spinup = manifest["settings"]["spinup"]
     ncols = max([len(g["frames"]) for g in manifest["games"]] + [1])
     sections = []
     for key, gs in days.items():
@@ -207,17 +218,18 @@ def _main(manifest: dict, days: dict[str, list[dict]]) -> str:
                 cells += [f"<TD class={cls}></TD>"] * (ncols - len(g["frames"]))
                 rows.append(
                     f"<TR>{first}<TD class={cls}><A HREF=\"games/{g['id']}/loop.html\">LOOP</A></TD>"
+                    f"<TD class={cls}>{_run_cell(g)}</TD>"
                     + "".join(cells) + f"<TD class={cls}>{_summary(kf)}</TD></TR>")
             else:
                 msg = escape(g["message"] or g["status"])
                 rows.append(f"<TR>{first}<TD class={cls}></TD>"
-                            f"<TD class={cls} COLSPAN={ncols + 1}><I>{msg}</I></TD></TR>")
+                            f"<TD class={cls} COLSPAN={ncols + 2}><I>{msg}</I></TD></TR>")
         sections.append(f"""
 <a name='d{key}'>
 <H2> {_day_heading(key)}</A></H2>
 <TABLE BORDER=1 CELLSPACING=0 CELLPADDING=1 ALIGN=CENTER>
 <TR>
- <TH>Game</TH><TH>Kickoff</TH><TH>Stadium</TH><TH>Loop</TH><TH COLSPAN={ncols} ALIGN=CENTER>Forecast Hour</TH><TH>At Kickoff</TH>
+ <TH>Game</TH><TH>Kickoff</TH><TH>Stadium</TH><TH>Loop</TH><TH>RRFS Run</TH><TH COLSPAN={ncols} ALIGN=CENTER>Forecast Hour</TH><TH>At Kickoff</TH>
 </TR>
 {chr(10).join(rows)}
 </TABLE>
@@ -241,8 +253,10 @@ def _main(manifest: dict, days: dict[str, list[dict]]) -> str:
 <HR WIDTH=70%>
 <FONT COLOR=#440044>LAST UPDATE:</FONT>
 {_unix_date(now)}<P>
-<FONT COLOR=#440044>MODEL RUN:</FONT>
-RRFS 3 km, initialized {_cycle_name(manifest)}<P>
+<FONT COLOR=#440044>MODEL:</FONT>
+RRFS 3 km.  Each game uses the newest run that starts at least {spinup:g} hours before
+kickoff, to leave time for model spin-up.  After that the game is
+<FONT COLOR=#990033><B>FINAL</B></FONT> and stops updating.<P>
 Click a forecast hour for the composite reflectivity plot at that hour, or LOOP for an
 animation. The <FONT STYLE="background-color:#FFFF99">yellow</FONT> hour is closest to kickoff.
 Indoor stadiums are not plotted.
@@ -266,10 +280,15 @@ def _about() -> str:
 the column) from NOAA's <B>Rapid Refresh Forecast System (RRFS)</B>, a 3 km model that
 became operational on 3 November 2026.
 
-<P>The 00, 06, 12 and 18 UTC runs go out 84 hours.  A game shows up here once the
-newest of those runs reaches about 4 hours past kickoff.  Until then it says
-<I>Waiting for RRFS</I>.  The page is rebuilt when a new run is complete, usually
-3-4 hours after its start time.
+<P>The 00, 06, 12 and 18 UTC runs go out 84 hours; the runs in between go out 18
+hours.  A game shows up here once a run reaches about 4 hours past kickoff.  Until
+then it says <I>Waiting for RRFS</I>.
+
+<P>After that, each game switches to newer runs (every 3 hours) as they come in, but
+only runs that start at least 4 hours before kickoff, so the model has time to spin
+up.  For a 1 PM ET (18 UTC) kickoff the last run used is 12 UTC; for an 8:20 PM ET
+game it is 21 UTC.  Once that run is in, the game is marked <B>FINAL</B>.  The site
+checks for new runs every hour.
 
 <P>Each game gets plots every hour from 2 hours before kickoff to about 4 hours
 after.  Stadiums with domes or retractable roofs are skipped.
@@ -338,7 +357,7 @@ function slower() {{ delay = delay + 100; document.form1.speed.value = delay; }}
 <CENTER>
 <FONT COLOR="#330033" SIZE=+2>{escape(g["name"])}</FONT> &nbsp;
 {escape(g["venue"] or "")} &nbsp; Kickoff {_kick(g)}<BR>
-RRFS {_cycle_name(manifest)} composite reflectivity
+RRFS {_cycle_name(g["cycle"]["init"])} run{" (final)" if g["cycle"]["final"] else ""} - composite reflectivity
 <FORM NAME="form1">
 <INPUT TYPE=button VALUE=" |&lt; " onClick="first()">
 <INPUT TYPE=button VALUE=" &lt; " onClick="back()">

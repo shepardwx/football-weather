@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import eccodes
@@ -26,6 +26,7 @@ from urllib3.util.retry import Retry
 BUCKET_URL = "https://noaa-rrfs-ops-pds.s3.amazonaws.com"
 EXTENDED_CYCLES = (0, 6, 12, 18)  # these cycles run to f084; the others stop at f018
 MAX_FHR = 84
+SHORT_MAX_FHR = 18
 
 # name -> (GRIB variable, level) as written in the .idx file
 FIELDS: dict[str, tuple[str, str]] = {
@@ -55,19 +56,17 @@ def grib_url(init: datetime, fhr: int, domain: str = "conus") -> str:
     )
 
 
-def latest_extended_cycle(
-    now: datetime | None = None, lookback_hours: int = 48, session: requests.Session | None = None
-) -> datetime:
-    """Most recent 00/06/12/18Z cycle whose final hour (f084) has been published."""
-    session = session or make_session()
-    now = now or datetime.now(timezone.utc)
-    init = now.replace(minute=0, second=0, microsecond=0, hour=now.hour - now.hour % 6)
-    oldest = now - timedelta(hours=lookback_hours)
-    while init >= oldest:
-        if session.head(grib_url(init, MAX_FHR) + ".idx", timeout=30).status_code == 200:
-            return init
-        init -= timedelta(hours=6)
-    raise RuntimeError(f"no complete extended RRFS cycle found in the last {lookback_hours} h")
+def max_fhr(init: datetime) -> int:
+    """Last forecast hour of a cycle: 84 for 00/06/12/18Z, 18 for the hourly cycles."""
+    return MAX_FHR if init.hour in EXTENDED_CYCLES else SHORT_MAX_FHR
+
+
+def is_available(init: datetime, fhr: int, session: requests.Session) -> bool:
+    """Whether forecast hour `fhr` of the cycle has been published.
+
+    Hours post in order, so this also means every earlier hour is there.
+    """
+    return session.head(grib_url(init, fhr) + ".idx", timeout=30).status_code == 200
 
 
 def _byte_ranges(idx_text: str, names: list[str]) -> list[tuple[str, int, int | None]]:
