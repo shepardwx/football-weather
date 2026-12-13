@@ -18,6 +18,7 @@ re-rendering any plots:
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from collections import defaultdict
@@ -26,9 +27,52 @@ from html import escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .preview import conditions, write_card
+
 EASTERN = ZoneInfo("America/New_York")
 TITLE = "RRFS Forecasts for NFL Games"
 STATIC = Path(__file__).parent / "static"   # site icons, copied to the site root
+
+# Link previews need absolute URLs.  CI sets SITE_URL to the live address.
+DEFAULT_SITE_URL = "https://kickoffwx.com"
+X_HANDLE = "@kickoffwx"
+SITE_DESCRIPTION = ("Hour-by-hour radar forecasts from NOAA's 3 km RRFS model for every "
+                    "outdoor NFL game, from 2 hours before kickoff to the final whistle.")
+
+
+def _site_url() -> str:
+    return (os.environ.get("SITE_URL") or DEFAULT_SITE_URL).rstrip("/")
+
+
+def _preview_meta(url: str, title: str, description: str, image: str, alt: str,
+                  large: bool, charset: bool = True) -> str:
+    """Open Graph and X card tags.  url and image are absolute."""
+    t, d, a = escape(title), escape(description), escape(alt)
+    tags = [
+        '<META CHARSET="utf-8">' if charset else "",
+        f'<META NAME="description" CONTENT="{d}">',
+        '<META PROPERTY="og:type" CONTENT="website">',
+        '<META PROPERTY="og:site_name" CONTENT="Kickoff Weather">',
+        f'<META PROPERTY="og:url" CONTENT="{escape(url)}">',
+        f'<META PROPERTY="og:title" CONTENT="{t}">',
+        f'<META PROPERTY="og:description" CONTENT="{d}">',
+        f'<META PROPERTY="og:image" CONTENT="{escape(image)}">',
+        f'<META PROPERTY="og:image:alt" CONTENT="{a}">',
+        f'<META NAME="twitter:card" CONTENT="{"summary_large_image" if large else "summary"}">',
+        f'<META NAME="twitter:site" CONTENT="{X_HANDLE}">',
+    ]
+    if large:
+        tags[8:8] = ['<META PROPERTY="og:image:width" CONTENT="1200">',
+                     '<META PROPERTY="og:image:height" CONTENT="630">']
+    return "\n".join(t for t in tags if t) + "\n"
+
+
+def _site_meta(page: str = "", charset: bool = True) -> str:
+    base = _site_url()
+    return _preview_meta(f"{base}/{page}", "Kickoff Weather: RRFS Forecasts for NFL Games",
+                         SITE_DESCRIPTION, f"{base}/icon-512.png",
+                         "Radar scope with a football at its center", large=False,
+                         charset=charset)
 
 
 def _icon_links(root: str = "") -> str:
@@ -106,6 +150,7 @@ def write_site(out: Path, manifest: dict) -> None:
         if g["frames"]:
             path = out / "games" / g["id"] / "loop.html"
             path.parent.mkdir(parents=True, exist_ok=True)
+            write_card(out, g, _kickoff_frame(g), path.parent / "card.png", X_HANDLE)
             path.write_text(_loop(manifest, g))
 
 
@@ -113,7 +158,7 @@ def _index() -> str:
     return f"""<HTML>
 <HEAD>
 <TITLE>{TITLE}</TITLE>
-{_icon_links()}</HEAD>
+{_site_meta()}{_icon_links()}</HEAD>
 <FRAMESET COLS = "150,*">
   <FRAME SRC = "nav.html" NAME = "nav" MARGINWIDTH = 0>
   <FRAMESET ROWS = "5%,*"  FRAMEBORDER=0>
@@ -259,7 +304,7 @@ def _main(manifest: dict, days: dict[str, list[dict]]) -> str:
 {DO_NOT_EDIT * 4}<BASE TARGET="_top" >
 <HEAD>
 <TITLE> {TITLE}</TITLE>
-{_icon_links()}<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+{_site_meta("main.html", charset=False)}{_icon_links()}<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 <META http-equiv="REFRESH" content="300">
 <META http-equiv="Pragma" content="no-cache">
 {MAIN_STYLE}</HEAD>
@@ -289,7 +334,7 @@ Not an official forecast.  Questions?  Open an issue on GitHub.</FONT></CENTER>
 def _about() -> str:
     return f"""<HTML>
 <HEAD><TITLE>About These Forecasts</TITLE>
-{_icon_links()}</HEAD>
+{_site_meta("about.html")}{_icon_links()}</HEAD>
 <BODY BGCOLOR=#EEEEEE>
 <CENTER><H2><FONT COLOR="#330033">About These Forecasts</FONT></H2></CENTER>
 <HR WIDTH=70%>
@@ -322,6 +367,21 @@ Open Data Registry</A>.  Schedule: ESPN.
 """
 
 
+def _game_meta(g: dict) -> str:
+    base = _site_url()
+    frame = _kickoff_frame(g)
+    now, later = conditions(g, frame)
+    description = f"At kickoff: {now}." + (f" {later}." if later else "")
+    description += f" {g['venue']}, {g['city']}. NOAA RRFS 3 km radar forecast."
+    # The card changes with each new run; a version keeps X from showing a stale cached one.
+    version = _t(g["cycle"]["init"]).strftime("%Y%m%d%H") if g.get("cycle") else "0"
+    return _preview_meta(
+        f"{base}/games/{g['id']}/loop.html", f"{g['name']}: Kickoff Weather Forecast",
+        description, f"{base}/games/{g['id']}/card.png?v={version}",
+        f"Forecast radar near {g['venue']} at kickoff, with conditions at the stadium",
+        large=True)
+
+
 def _loop(manifest: dict, g: dict) -> str:
     frames = g["frames"]
     # Paths in the manifest are relative to the site root; this page is two levels down.
@@ -332,7 +392,7 @@ def _loop(manifest: dict, g: dict) -> str:
     return f"""<HTML>
 <HEAD>
 <TITLE>{escape(g["name"])} - RRFS Loop</TITLE>
-{_icon_links("../../")}<SCRIPT LANGUAGE="JavaScript">
+{_game_meta(g)}{_icon_links("../../")}<SCRIPT LANGUAGE="JavaScript">
 <!--
 var images = new Array(
 {images}
