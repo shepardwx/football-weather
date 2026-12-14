@@ -44,6 +44,32 @@ SITE_DESCRIPTION = ("Hour-by-hour radar forecasts from NOAA's 3 km RRFS model fo
                     "outdoor NFL game, from 2 hours before kickoff to the final whistle.")
 
 
+# Team colours as (background, text): primary colour, with white or a secondary
+# colour on top where white would be hard to read.
+TEAM_COLORS = {
+    "ARI": ("#97233F", "#FFFFFF"), "ATL": ("#A71930", "#FFFFFF"), "BAL": ("#241773", "#FFFFFF"),
+    "BUF": ("#00338D", "#FFFFFF"), "CAR": ("#0085CA", "#FFFFFF"), "CHI": ("#0B162A", "#F26522"),
+    "CIN": ("#FB4F14", "#000000"), "CLE": ("#311D00", "#FF3C00"), "DAL": ("#003594", "#FFFFFF"),
+    "DEN": ("#FB4F14", "#002244"), "DET": ("#0076B6", "#FFFFFF"), "GB":  ("#203731", "#FFB612"),
+    "HOU": ("#03202F", "#FFFFFF"), "IND": ("#002C5F", "#FFFFFF"), "JAX": ("#006778", "#FFFFFF"),
+    "KC":  ("#E31837", "#FFFFFF"), "LV":  ("#000000", "#A5ACAF"), "LAC": ("#0080C6", "#FFC20E"),
+    "LAR": ("#003594", "#FFD100"), "MIA": ("#008E97", "#FFFFFF"), "MIN": ("#4F2683", "#FFC62F"),
+    "NE":  ("#002244", "#FFFFFF"), "NO":  ("#D3BC8D", "#101820"), "NYG": ("#0B2265", "#FFFFFF"),
+    "NYJ": ("#125740", "#FFFFFF"), "PHI": ("#004C54", "#FFFFFF"), "PIT": ("#FFB612", "#101820"),
+    "SF":  ("#AA0000", "#FFFFFF"), "SEA": ("#002244", "#69BE28"), "TB":  ("#D50A0A", "#FFFFFF"),
+    "TEN": ("#0C2340", "#4B92DB"), "WSH": ("#5A1414", "#FFB612"),
+}
+
+
+def _team(team: str) -> str:
+    bg, fg = TEAM_COLORS.get(team, ("#666666", "#FFFFFF"))
+    return f'<SPAN CLASS="team" STYLE="background-color: {bg}; color: {fg}">{escape(team)}</SPAN>'
+
+
+def _matchup(g: dict) -> str:
+    return f'<SPAN CLASS="matchup">{_team(g["away"])} @ {_team(g["home"])}</SPAN>'
+
+
 def _site_url() -> str:
     return (os.environ.get("SITE_URL") or DEFAULT_SITE_URL).rstrip("/")
 
@@ -236,6 +262,11 @@ HOME_STYLE = """<STYLE type="text/css">
   #page {display: block;}
   #nav {position: static; max-height: none; border-right: none; border-bottom: 2px solid #CCCCDD;}
  }
+ .matchup {white-space: nowrap;}
+ .team {display: inline-block; min-width: 2.6em; text-align: center; padding: 0 4px;
+  border-radius: 3px; font-family: "Trebuchet MS", Helvetica; font-weight: bold;
+  font-size: 0.9em; line-height: 1.35;}
+ A.game {text-decoration: none; color: #333366;}
 </STYLE>
 """
 
@@ -245,7 +276,7 @@ def _nav(days: dict[str, list[dict]]) -> str:
         f'    <A HREF="#d{k}">{datetime.strptime(k, "%Y%m%d"):%a %b} {int(k[6:])}</A><br>'
         for k in days)
     game_links = "\n".join(
-        f'    <A HREF="{game_path(g)}">{escape(g["name"])}</A><br>'
+        f'    <A HREF="{game_path(g)}">{_matchup(g)}</A><br>'
         for gs in days.values() for g in gs if g["frames"])
     return f"""<NAV id="nav">
 <span class="head">NFL Forecast Navigation</span>
@@ -303,7 +334,7 @@ def _home(manifest: dict, days: dict[str, list[dict]]) -> str:
             if cls == "r" and i % 2:
                 cls = "ri"
             venue = escape(g["venue"] or "?")
-            first = (f'<TD class={cls}><B>{escape(g["name"])}</B></TD>'
+            first = (f'<TD class={cls}>{_matchup(g)}</TD>'
                      f"<TD class={cls}>{_kick(g)}</TD><TD class={cls}>{venue}</TD>")
             if g["frames"]:
                 kf = _kickoff_frame(g)
@@ -456,7 +487,7 @@ def _past(manifest: dict) -> str:
             flags = weather_flags(g)
             cls = "k" if flags else "r"
             rows.append(
-                f'<TR><TD class={cls}><A HREF="{game_slug(g)}/"><B>{escape(g["name"])}</B></A></TD>'
+                f'<TR><TD class={cls}><A CLASS="game" HREF="{game_slug(g)}/">{_matchup(g)}</A></TD>'
                 f"<TD class={cls}>{_t(g['kickoff']).astimezone(EASTERN):%a %b} "
                 f"{_t(g['kickoff']).astimezone(EASTERN).day}</TD>"
                 f"<TD class={cls}>{escape(g['venue'] or '?')}</TD>"
@@ -563,10 +594,16 @@ function faster() {{ if (delay > 100) delay = delay - 100; document.form1.speed.
 function slower() {{ delay = delay + 100; document.form1.speed.value = delay; }}
 // -->
 </SCRIPT>
+<STYLE type="text/css">
+ .matchup {{white-space: nowrap;}}
+ .team {{display: inline-block; min-width: 2.6em; text-align: center; padding: 0 4px;
+  border-radius: 3px; font-family: "Trebuchet MS", Helvetica; font-weight: bold;
+  font-size: 0.9em; line-height: 1.35;}}
+</STYLE>
 </HEAD>
 <BODY BGCOLOR="#FFFFFF" onLoad="show(); start();">
 <CENTER>
-<FONT COLOR="#330033" SIZE=+2>{escape(g["name"])}</FONT> &nbsp;
+<FONT SIZE=+2>{_matchup(g)}</FONT> &nbsp;
 {escape(g["venue"] or "")} &nbsp; Kickoff {_kick(g)}<BR>
 RRFS {_cycle_name(g["cycle"]["init"])} run{" (final)" if g["cycle"]["final"] else ""} - composite reflectivity
 <FORM NAME="form1">
