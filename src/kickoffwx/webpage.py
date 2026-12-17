@@ -16,7 +16,7 @@ games/<id>/loop.html) become redirects, so links already shared still work.
 Everything is generated from the manifest, so the HTML can be rebuilt without
 re-rendering any plots:
 
-    python -m football_weather.webpage site
+    python -m kickoffwx.webpage site
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ def _icon_links(root: str = "") -> str:
             f'<LINK REL="apple-touch-icon" HREF="{root}apple-touch-icon.png">\n')
 
 
-DO_NOT_EDIT = "<!-- NOTE: created by football_weather/webpage.py.  DO NOT EDIT THIS DIRECTLY.-->\n"
+DO_NOT_EDIT = "<!-- NOTE: created by kickoffwx/webpage.py.  DO NOT EDIT THIS DIRECTLY.-->\n"
 
 # Table cell colors by game status (class names in the style sheet below).
 STATUS_CLASS = {"forecast": "r", "partial": "p", "waiting": "tf", "indoor": "x",

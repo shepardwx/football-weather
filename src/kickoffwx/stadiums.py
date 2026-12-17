@@ -30,7 +30,7 @@ class Stadium:
 @cache
 def load_stadiums() -> dict[str, Stadium]:
     """Return home stadiums keyed by ESPN team abbreviation."""
-    with resources.files("football_weather").joinpath("data/stadiums.csv").open() as f:
+    with resources.files("kickoffwx").joinpath("data/stadiums.csv").open() as f:
         df = pd.read_csv(f)
     bad = set(df["roof"]) - ROOF_TYPES
     if bad:

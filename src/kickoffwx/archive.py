@@ -24,12 +24,12 @@ from pathlib import Path
 
 from .webpage import game_path
 
-log = logging.getLogger("football_weather")
+log = logging.getLogger("kickoffwx")
 
 INDEX = "games.json"
 README = """# kickoffwx past-games archive
 
-Written by the site build (football_weather/archive.py); do not edit by hand.
+Written by the site build (kickoffwx/archive.py); do not edit by hand.
 Each game's final RRFS forecast: frames and preview card in games/<ESPN id>/,
 manifest entries in games.json.
 """

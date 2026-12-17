@@ -1,6 +1,6 @@
 """Build the static site: fetch the schedule, render forecasts, write manifest.json.
 
-    football-weather-build --out site
+    kickoffwx-build --out site
 
 Each game uses the newest RRFS run that covers its whole window (2 h before to
 4 h after kickoff) and starts at least `spinup` hours before kickoff. Once that
@@ -31,7 +31,7 @@ from .schedule import Game, upcoming_games
 from .stadiums import Stadium, find_stadium
 from .webpage import write_site
 
-log = logging.getLogger("football_weather")
+log = logging.getLogger("kickoffwx")
 
 # Status values written to manifest.json (the page shows a message for each).
 FORECAST, WAITING, INDOOR, UNKNOWN_VENUE = "forecast", "waiting", "indoor", "unknown_venue"
