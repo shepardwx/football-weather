@@ -1,4 +1,4 @@
-name: football-weather
+name: kickoffwx
 
 channels:
   - conda-forge

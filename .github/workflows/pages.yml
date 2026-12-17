@@ -53,7 +53,7 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
 
-      # Past games live on the `archive` branch (see football_weather/archive.py).
+      # Past games live on the `archive` branch (see kickoffwx/archive.py).
       # It is checked out beside the code; the first run starts it empty.
       - name: Check out past-games archive
         run: |
@@ -72,9 +72,9 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: |
           if [ "$FORCE" = "true" ]; then
-            football-weather-build --out site --archive archive
+            kickoffwx-build --out site --archive archive
           else
-            football-weather-build --out site --archive archive \
+            kickoffwx-build --out site --archive archive \
               --skip-if-published "$SITE_URL/manifest.json"
           fi
 
